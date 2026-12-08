@@ -22,7 +22,6 @@
   const DEFAULT_LINES = 6;
   const BLINK_MS = /Win/.test(navigator.platform) ? 530 : 500;
   const STYLE_REFRESH_MS = 500;
-  const MAX_RECENT = 20;
 
   const state = {
     article: null, // { title, text, next, prev, url }
@@ -789,20 +788,19 @@
   async function toggle() {
     if (state.active) return hide();
     if (!state.article) {
-      const recent = await getRecent();
-      if (!recent.length) {
+      const art = await MoyuRecent.load((await MoyuRecent.list())[0]);
+      if (!art) {
         toast('先点插件图标，选一个要读的网页');
         return;
       }
-      state.article = recent[0];
-      state.anchor = recent[0].offset || 0;
+      state.article = art;
+      state.anchor = art.offset || 0;
     }
     await show();
   }
 
   async function setArticle(art, resume = true) {
-    const recent = await getRecent();
-    const old = recent.find((r) => r.url === art.url);
+    const old = (await MoyuRecent.list()).find((r) => r.url === art.url);
     // 换文章、定位、重绘要在同一帧里完成，中间不能有 await
     state.article = art;
     state.anchor = resume && old ? old.offset || 0 : 0;
@@ -812,33 +810,13 @@
       render(false);
       resetBlink();
     }
-    await upsertRecent({ ...art, offset: state.anchor });
+    await MoyuRecent.upsert({ ...art, offset: state.anchor });
     const result = state.active ? 'shown' : await show();
     if (art.warn && result === 'shown') toast(art.warn);
     return result;
   }
 
-  // ---------- 存储：最近阅读 + 设置 ----------
-  async function getRecent() {
-    const { recent = [] } = await chrome.storage.local.get('recent');
-    return recent;
-  }
-
-  async function upsertRecent(entry) {
-    const recent = (await getRecent()).filter((r) => r.url !== entry.url);
-    recent.unshift({
-      url: entry.url,
-      title: entry.title,
-      text: entry.text,
-      next: entry.next || null,
-      warn: entry.warn || null,
-      prev: entry.prev || null,
-      offset: entry.offset || 0,
-      ts: Date.now(),
-    });
-    await chrome.storage.local.set({ recent: recent.slice(0, MAX_RECENT) });
-  }
-
+  // ---------- 存储：最近阅读（见 recent-store.js）+ 设置 ----------
   function saveProgressSoon() {
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(saveProgressNow, 400);
@@ -848,13 +826,7 @@
     clearTimeout(state.saveTimer);
     const a = state.article;
     if (!a) return;
-    const recent = await getRecent();
-    const hit = recent.find((r) => r.url === a.url);
-    if (hit) {
-      hit.offset = state.anchor;
-      hit.ts = Date.now();
-      await chrome.storage.local.set({ recent });
-    }
+    await MoyuRecent.saveOffset(a.url, state.anchor);
   }
 
   async function loadSettings() {
@@ -901,7 +873,7 @@
           return { ok: true, title: art.title, active: state.active, result };
         }
         case 'load-recent': {
-          const hit = (await getRecent()).find((r) => r.url === msg.url);
+          const hit = await MoyuRecent.load((await MoyuRecent.list()).find((r) => r.url === msg.url));
           if (!hit) return { error: '记录不存在' };
           const result = await setArticle(hit);
           return { ok: true, active: state.active, result };

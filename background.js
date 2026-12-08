@@ -1,6 +1,6 @@
 // 后台：处理快捷键、抓取网页、在 AI 页面按需注入内容脚本。
 
-const CONTENT_FILES = ['lib/Readability.js', 'extract.js', 'content.js'];
+const CONTENT_FILES = ['lib/Readability.js', 'extract.js', 'recent-store.js', 'content.js'];
 
 // ---------- 抓取网页并识别编码 ----------
 

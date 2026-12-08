@@ -102,14 +102,12 @@ async function renderTabs() {
 async function renderRecent() {
   const ul = $('#recent');
   ul.replaceChildren();
-  const { recent = [] } = await chrome.storage.local.get('recent');
+  const recent = await MoyuRecent.list();
   if (!recent.length) return ul.append(empty('还没有读过'));
   for (const r of recent) {
-    const pct = r.text && r.text.length ? Math.min(100, Math.round(((r.offset || 0) / r.text.length) * 100)) : 0;
     ul.append(
-      li(r.title || r.url, `${pct}%`, () => send({ type: 'open-recent', url: r.url }), async () => {
-        const { recent: cur = [] } = await chrome.storage.local.get('recent');
-        await chrome.storage.local.set({ recent: cur.filter((x) => x.url !== r.url) });
+      li(r.title || r.url, `${MoyuRecent.percent(r)}%`, () => send({ type: 'open-recent', url: r.url }), async () => {
+        await MoyuRecent.remove(r.url);
         renderRecent();
       }),
     );

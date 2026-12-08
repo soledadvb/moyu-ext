@@ -88,15 +88,16 @@
   }
 
   // ---------- 站点专用处理 ----------
-  // 番茄小说：正文用防抓取字体，常用字被换成私用区编码 U+E3E8–U+E55B。
-  // 这份对照表是把番茄字体（思源黑体子集）的每个字形和 Noto Sans SC 逐个比对像素得出的，
-  // 生成脚本见 test/tools/build-fanqie-map.mjs；番茄换字体后重跑即可。
+  // 番茄小说：正文用防抓取字体，常用字被换成私用区编码（当前字体是 U+E3E8–U+E55B）。
+  // 这份对照表是把番茄字体（思源黑体 Normal 子集）的每个字形和 Noto Sans SC DemiLight 逐个比对像素得出的，
+  // 生成脚本见 test/tools/build-fanqie-map.mjs；番茄换字体后运行 `node build-fanqie-map.mjs <章节页网址> --write` 即可。
   const FANQIE_FONT_ID = 'dc027189e0ba4cd';
   const FANQIE_BASE = 0xe3e8;
   const FANQIE_MAP = "D在主特家军然表场4要只v和\u00006别还g现儿岁\u0000\u0000此象月3出战工相o男直失世F都平文什VO将真T那当\u0000会立些u是十张学气大爱两命全后东性通被1它乐接而感车山公了常以何可话先pi叫轻M士w着变尔快l个说少色里安花远7难师放t报认面道S\u0000克地度I好机U民写把万同水新没书电吃像斯5为y白几日教看但第加候作上拉住有法r事应位利你声身国问马女他Y比父xAHNsX边美对所金活回意到z从j知又内因点Q三定8Rb正或夫向德听更\u0000得告并本q过记L让打f人就者去原满体做经K走如孩cG给使物\u0000最笑部\u0000员等受k行一条果动光门头见往自解成处天能于名其发总母的死手入路进心来h时力多开已许d至由很界n小与Z想代么分生口再妈望次西风种带J\u0000实情才这\u0000E我神格长觉间年眼无不亲关结0友信下却重己老2音字m呢明之前高PB目太e9起稜她也W用方子英每理便四数期中C外样a海们任";
 
   function decodeFanqie(str) {
-    return str.replace(/[\ue3e8-\ue55b]/g, (c) => {
+    // 范围由 FANQIE_BASE 和表长决定，换字体后不用改这里
+    return str.replace(/[\ue000-\uf8ff]/g, (c) => {
       const t = FANQIE_MAP[c.charCodeAt(0) - FANQIE_BASE];
       return t && t !== '\u0000' ? t : c;
     });

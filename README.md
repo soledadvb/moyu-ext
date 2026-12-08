@@ -55,6 +55,9 @@ Mac 上 Alt 就是 Option。快捷键可在浏览器扩展管理页的「键盘�
 | `popup.html` / `popup.js` / `popup.css` | 弹窗界面：网址输入、标签页列表、最近阅读、设置、诊断 |
 | `lib/Readability.js` | Mozilla 的正文提取库（Apache-2.0，见 `lib/Readability-LICENSE.md`） |
 | `icons/` | 扩展图标 |
+| `recent-store.js` | 最近阅读的存储（索引和正文分开存），内容脚本和弹窗共用 |
+| `test/` | 自动化测试和开发工具，不打包进扩展 |
+| `test/tools/build-fanqie-map.mjs` | 番茄小说换防抓取字体后，重新生成 `extract.js` 里的对照表 |
 
 ## 工作原理
 
@@ -68,6 +71,18 @@ Mac 上 Alt 就是 Option。快捷键可在浏览器扩展管理页的「键盘�
 - 不使用 `innerHTML`，兼容开启 Trusted Types 的网站。
 - 插件重新加载后，通过 DOM 事件让页面里残留的旧脚本自行清理。
 - 窗口宽度变化时，按第一行可见文字在全文中的位置重新对齐，阅读位置不会跳。
+
+## 开发
+
+```bash
+cd test
+npm install
+npm test                                  # 运行测试
+cd tools
+node build-fanqie-map.mjs <番茄章节页网址> --write   # 番茄换字体后更新对照表
+```
+
+测试覆盖编码识别、正文提取、翻章链接、番茄解码、最近阅读存储和扩展文件结构。每次推送到 GitHub 会自动运行。
 
 ## 许可证
 

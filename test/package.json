@@ -1,0 +1,15 @@
+{
+  "name": "moyu-ext-test",
+  "private": true,
+  "type": "module",
+  "description": "测试和开发工具，不打包进扩展",
+  "scripts": {
+    "test": "node --test",
+    "fanqie-map": "node tools/build-fanqie-map.mjs"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "fontkit": "^3.0.0",
+    "jsdom": "^29.1.1"
+  }
+}
