@@ -68,3 +68,7 @@ Mac 上 Alt 就是 Option。快捷键可在浏览器扩展管理页的「键盘�
 - 不使用 `innerHTML`，兼容开启 Trusted Types 的网站。
 - 插件重新加载后，通过 DOM 事件让页面里残留的旧脚本自行清理。
 - 窗口宽度变化时，按第一行可见文字在全文中的位置重新对齐，阅读位置不会跳。
+
+## 许可证
+
+本项目基于 [MIT 许可证](LICENSE) 开源。`lib/Readability.js` 来自 Mozilla，使用 Apache-2.0 许可证，见 `lib/Readability-LICENSE.md`。
