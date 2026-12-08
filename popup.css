@@ -107,3 +107,15 @@ button.link { padding: 0; background: none; color: var(--accent); font-size: 12p
   resize: vertical;
 }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+#block {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.5 ui-monospace, Menlo, "Microsoft YaHei", monospace;
+  resize: vertical;
+}
+#block-box .row { margin-top: 6px; }

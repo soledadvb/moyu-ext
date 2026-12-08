@@ -154,6 +154,17 @@ async function init() {
     await chrome.storage.local.set({ settings: { ...s, lines } });
   });
 
+  $('#block').value = settings.block || '';
+  if (settings.block) $('#block-box').open = true;
+  $('#block').addEventListener('input', () => ($('#block-msg').textContent = '未保存'));
+  $('#save-block').addEventListener('click', async () => {
+    const block = $('#block').value;
+    const { settings: s = {} } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...s, block } });
+    const n = block.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length;
+    $('#block-msg').textContent = `已保存 ${n} 条`;
+  });
+
   $('#run-diag').addEventListener('click', diagnose);
   $('#copy-diag').addEventListener('click', async () => {
     await navigator.clipboard.writeText($('#diag').value);

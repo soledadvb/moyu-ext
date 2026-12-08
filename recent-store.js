@@ -31,8 +31,10 @@
     return typeof text === 'string' ? { ...entry, text } : null;
   }
 
-  async function upsert(entry) {
-    const all = (await list()).filter((r) => r.url !== entry.url);
+  // replace：顺着翻章时传上一章的网址，同一本书只占一条记录
+  async function upsert(entry, { replace = null } = {}) {
+    const all = (await list()).filter((r) => r.url !== entry.url && r.url !== replace);
+    if (replace && replace !== entry.url) await store().remove(textKey(replace));
     all.unshift({
       url: entry.url,
       title: entry.title,

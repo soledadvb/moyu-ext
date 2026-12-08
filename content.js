@@ -24,7 +24,7 @@
   const STYLE_REFRESH_MS = 500;
 
   const state = {
-    article: null, // { title, text, next, prev, url }
+    article: null, // { title, text, raw, next, prev, url }；raw 是过滤前的原文，只在内存里
     active: false,
     input: null,
     origMinHeight: '',
@@ -35,6 +35,10 @@
     visibleLines: 1,
     lh: 20,
     loading: false,
+    prefetch: null, // 提前抓好的下一章 { url, promise }
+    prevCache: null, // 刚读完的上一章，往回翻时直接用
+    chapterAt: 0, // 上次翻章的时间，防止滚轮一下连跳好几章
+    block: '', // 屏蔽规则（设置里每行一条）
     raf: 0,
     lastStyleAt: 0,
     lastRectKey: '',
@@ -541,17 +545,55 @@
     return state.topLine !== before;
   }
 
+  // 往下翻；已经在最后一行就接下一章
+  function forward(delta) {
+    if (scrollBy(delta) || state.topLine < maxTop()) return;
+    if (Date.now() - state.chapterAt < 500) return;
+    gotoChapter('next');
+  }
+
+  // ---------- 翻章：提前抓好下一章，读到底直接接上 ----------
+  // 从原文重新过滤，所以规则改错了再改回来，内容能恢复（从最近阅读打开的文章没有原文，只能在已过滤的基础上再过滤）
+  function applyBlock(art) {
+    const raw = typeof art.raw === 'string' ? art.raw : art.text;
+    return { ...art, raw, text: MoyuExtract.filterText(raw, state.block).text };
+  }
+
+  async function loadChapter(url) {
+    const res = await chrome.runtime.sendMessage({ type: 'fetch', url });
+    if (!res || res.error) throw new Error((res && res.error) || '无响应');
+    const art = MoyuExtract.extractArticle(res.html, res.url);
+    if (!art.text) throw new Error('没有提取到正文');
+    await loadSettings();
+    return applyBlock(art);
+  }
+
+  function prefetchNext() {
+    const url = state.article && state.article.next;
+    if (!url || (state.prefetch && state.prefetch.url === url)) return;
+    const promise = loadChapter(url);
+    promise.catch(() => {}); // 失败了翻章时再抓一次
+    state.prefetch = { url, promise };
+  }
+
   async function gotoChapter(which) {
-    const a = state.article;
-    const url = a && a[which];
+    const cur = state.article;
+    const url = cur && cur[which];
     if (!url || state.loading) return;
     state.loading = true;
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'fetch', url });
-      if (!res || res.error) throw new Error((res && res.error) || '无响应');
-      const art = MoyuExtract.extractArticle(res.html, res.url);
-      if (!art.text) throw new Error('没有提取到正文');
-      await setArticle(art, false);
+      let art = null;
+      if (which === 'next' && state.prefetch && state.prefetch.url === url) {
+        art = await state.prefetch.promise.catch(() => null);
+      } else if (which === 'prev' && state.prevCache && state.prevCache.url === url) {
+        art = state.prevCache;
+      }
+      if (!art) art = await loadChapter(url);
+      // 翻过去之后，刚离开的这章就是反方向的缓存
+      state.prevCache = which === 'next' ? cur : null;
+      state.prefetch = which === 'prev' ? { url: cur.url, promise: Promise.resolve(cur) } : null;
+      state.chapterAt = Date.now();
+      await setArticle(art, false, { replace: cur.url });
     } catch (e) {
       toast(which === 'next' ? '下一章加载失败' : '上一章加载失败');
       console.warn('[摸鱼]', e);
@@ -585,14 +627,13 @@
         hide();
         return;
       case 'ArrowDown':
-        if (e.shiftKey) scrollBy(page);
-        else if (!scrollBy(1) && state.topLine >= maxTop()) gotoChapter('next');
+        forward(e.shiftKey ? page : 1);
         return;
       case 'ArrowUp':
         scrollBy(e.shiftKey ? -page : -1);
         return;
       case 'PageDown':
-        scrollBy(page);
+        forward(page);
         return;
       case 'PageUp':
         scrollBy(-page);
@@ -637,7 +678,8 @@
     const steps = Math.trunc(state.wheelAcc / state.lh);
     if (steps) {
       state.wheelAcc -= steps * state.lh;
-      scrollBy(steps);
+      if (steps > 0) forward(steps);
+      else scrollBy(steps);
     }
   }, { passive: false });
   box.addEventListener('mousedown', (e) => e.preventDefault());
@@ -768,6 +810,7 @@
     resetBlink();
     cancelAnimationFrame(state.raf);
     state.raf = requestAnimationFrame(tick);
+    prefetchNext();
     return 'shown';
   }
 
@@ -799,7 +842,8 @@
     await show();
   }
 
-  async function setArticle(art, resume = true) {
+  // opts.replace：顺着翻章时传上一章网址，最近阅读里同一本书只占一条
+  async function setArticle(art, resume = true, opts = {}) {
     const old = (await MoyuRecent.list()).find((r) => r.url === art.url);
     // 换文章、定位、重绘要在同一帧里完成，中间不能有 await
     state.article = art;
@@ -810,8 +854,9 @@
       render(false);
       resetBlink();
     }
-    await MoyuRecent.upsert({ ...art, offset: state.anchor });
+    await MoyuRecent.upsert({ ...art, offset: state.anchor }, opts);
     const result = state.active ? 'shown' : await show();
+    if (result === 'shown') prefetchNext();
     if (art.warn && result === 'shown') toast(art.warn);
     return result;
   }
@@ -832,14 +877,40 @@
   async function loadSettings() {
     const { settings = {} } = await chrome.storage.local.get('settings');
     state.lines = Math.min(20, Math.max(1, parseInt(settings.lines, 10) || DEFAULT_LINES));
+    state.block = typeof settings.block === 'string' ? settings.block : '';
+  }
+
+  // 屏蔽规则改了：当前这章立即重新过滤；缓存的章节作废
+  function reapplyBlock() {
+    state.prefetch = null;
+    state.prevCache = null;
+    const a = state.article;
+    if (!a) return;
+    const next = applyBlock(a);
+    if (next.text !== a.text) {
+      // 用当前位置后面的一小段文字在新正文里找回阅读位置，找不到就按比例
+      const snippet = a.text.slice(state.anchor, state.anchor + 30);
+      const idx = snippet ? next.text.indexOf(snippet) : -1;
+      state.anchor = idx >= 0 ? idx : Math.round((state.anchor / Math.max(1, a.text.length)) * next.text.length);
+      state.article = next;
+      if (state.active) textEl.textContent = next.text;
+      MoyuRecent.upsert({ ...next, offset: state.anchor });
+    } else {
+      state.article = next;
+    }
+    if (state.active) prefetchNext();
   }
 
   chrome.storage.onChanged.addListener((changes) => {
-    if (!changes.settings || !state.active) return;
+    if (!changes.settings) return;
+    const before = state.block;
     loadSettings().then(() => {
+      if (state.block !== before) reapplyBlock();
+      if (!state.active) return;
       restoreGrow(state.input);
       applyGrow();
       layout();
+      render(false);
     });
   });
 
@@ -867,7 +938,8 @@
           await toggle();
           return { ok: true, active: state.active };
         case 'load-html': {
-          const art = MoyuExtract.extractArticle(msg.html, msg.url);
+          await loadSettings();
+          const art = applyBlock(MoyuExtract.extractArticle(msg.html, msg.url));
           if (!art.text) return { error: '没有提取到正文' };
           const result = await setArticle(art);
           return { ok: true, title: art.title, active: state.active, result };
@@ -958,7 +1030,10 @@
     return {
       active: state.active,
       title: state.article && state.article.title,
+      url: state.article && state.article.url,
+      text: state.article && state.article.text,
       next: state.article && state.article.next,
+      prefetch: state.prefetch && state.prefetch.url,
       topLine: state.topLine,
       totalLines: state.active ? totalLines() : 0,
       visibleLines: state.visibleLines,

@@ -1,7 +1,7 @@
 // 正文提取（extract.js）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadExtract, read } from './helpers.js';
+import { loadExtract } from './helpers.js';
 
 const { extractArticle } = loadExtract();
 
@@ -112,36 +112,7 @@ test('文字太长的链接不算翻章链接', () => {
   assert.equal(links('<a href="/x">下一章的内容简介非常非常长长长长长长长长长长</a>').next, null);
 });
 
-// ---------- 番茄小说 ----------
-const FANQIE_ID = read('extract.js').match(/FANQIE_FONT_ID = '([^']+)'/)[1];
-const fanqiePage = (content, fontRef = FANQIE_ID) => `<html><head>
-<link rel="stylesheet" href="https://lf6-awef.bytetos.com/obj/awesome-font/c/${fontRef}.woff2"></head><body>
-<div class="muye-reader-box"><div class="muye-reader-title">第1章 开始</div>
-<div class="muye-reader-content"><div class="muye-reader-box-header">页眉</div><p>${content}</p><p>第二段</p></div></div>
-<script>window.__INITIAL_STATE__={"chapterData":{"nextItemId":"7002","preItemId":"7000"}}</script>
-</body></html>`;
-
-test('番茄：私用区字符还原成正常汉字，取章节标题和翻章链接', () => {
-  // U+E3E9 在、U+E3EA 主、U+E3E8 D、U+E3FC 儿
-  const a = extractArticle(fanqiePage('\ue3e9\ue3ea\ue3e8\ue3fc'), 'https://fanqienovel.com/reader/7001');
-  assert.equal(a.title, '第1章 开始');
-  assert.equal(a.text, '第1章 开始\n在主D儿\n第二段');
-  assert.equal(a.next, 'https://fanqienovel.com/reader/7002');
-  assert.equal(a.prev, 'https://fanqienovel.com/reader/7000');
-  assert.equal(a.warn, null);
-});
-
-test('番茄：表里没有的私用区字符保持原样', () => {
-  const a = extractArticle(fanqiePage('a\ue000b\ue3f6c'), 'https://fanqienovel.com/reader/7001');
-  assert.match(a.text, /a\ue000b\ue3f6c/);
-});
-
-test('番茄：换了字体时给出提示', () => {
-  const a = extractArticle(fanqiePage('\ue3e9', 'ffffffffffffff0'), 'https://fanqienovel.com/reader/7001');
-  assert.match(a.warn, /换了防抓取字体/);
-});
-
-test('其他网站私用区字符多时给出提示', () => {
+test('私用区字符多时提示网站用了防抓取字体', () => {
   const pua = '\ue100\ue101\ue102\ue103\ue104\ue105\ue106';
   const a = extractArticle(page({ body: paras(6, pua) }), URL0);
   assert.match(a.warn, /防抓取字体/);

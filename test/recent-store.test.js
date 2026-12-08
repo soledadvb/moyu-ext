@@ -107,3 +107,22 @@ test('percent', () => {
   assert.equal(R.percent({ len: 10, offset: 99 }), 100);
   assert.equal(R.percent({}), 0);
 });
+
+test('翻章时传 replace：同一本书只占一条，上一章正文删掉', async () => {
+  const { db, chrome } = fakeStorage();
+  const R = loadRecentStore(chrome);
+  await R.upsert(art('其他书'));
+  await R.upsert(art('第1章'));
+  await R.upsert(art('第2章'), { replace: 'https://a.com/第1章' });
+  assert.deepEqual(db.recent.map((r) => r.url), ['https://a.com/第2章', 'https://a.com/其他书']);
+  assert.equal(db['text:https://a.com/第1章'], undefined);
+  assert.equal(typeof db['text:https://a.com/第2章'], 'string');
+});
+
+test('replace 和自己相同时不删正文', async () => {
+  const { db, chrome } = fakeStorage();
+  const R = loadRecentStore(chrome);
+  await R.upsert(art(1), { replace: 'https://a.com/1' });
+  assert.equal(db.recent.length, 1);
+  assert.equal(typeof db['text:https://a.com/1'], 'string');
+});

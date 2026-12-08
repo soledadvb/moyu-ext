@@ -26,13 +26,22 @@
   <label class="row">显示行数
     <input id="lines" type="number" min="1" max="20" value="6">
   </label>
+  <details id="block-box">
+    <summary>屏蔽规则</summary>
+    <textarea id="block" rows="5" spellcheck="false" placeholder="每行一条，例如：&#10;本站域名&#10;请收藏&#10;/（本章完）/"></textarea>
+    <p class="hint">普通文字：含它的整行不显示。<br>/正则/：只删掉匹配的部分。# 开头的行是注释。</p>
+    <div class="row">
+      <span id="block-msg" class="hint"></span>
+      <button id="save-block" type="button">保存</button>
+    </div>
+  </details>
 
   <details>
     <summary>快捷键</summary>
     <table>
       <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td><td>打开 / 关闭</td></tr>
       <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td>打开这个弹窗</td></tr>
-      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>滚一行</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>滚一行；到底再按自动接下一章</td></tr>
       <tr><td><kbd>Shift</kbd>+<kbd>↑↓</kbd> / <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>翻一屏</td></tr>
       <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>开头 / 结尾</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一章 / 下一章</td></tr>

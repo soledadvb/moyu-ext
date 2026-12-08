@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "摸鱼输入框",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "在 AI 对话输入框里读网页正文，外观和真输入框一致。",
   "permissions": ["storage", "unlimitedStorage", "scripting", "tabs"],
   "host_permissions": ["<all_urls>"],
