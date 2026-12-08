@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>摸鱼输入框</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="stale" hidden>
+    插件代码已更新，后台还在跑旧版本。
+    <button id="reload" type="button">重新加载插件</button>
+  </div>
+  <form id="url-form">
+    <input id="url" type="text" inputmode="url" placeholder="粘贴网址，回车开始" autocomplete="off" required>
+    <button type="submit">读</button>
+  </form>
+  <p id="msg" hidden></p>
+
+  <h2>从已打开的标签页读</h2>
+  <ul id="tabs" class="list"></ul>
+
+  <h2>最近阅读</h2>
+  <ul id="recent" class="list"></ul>
+
+  <h2>设置</h2>
+  <label class="row">显示行数
+    <input id="lines" type="number" min="1" max="20" value="6">
+  </label>
+
+  <details>
+    <summary>快捷键</summary>
+    <table>
+      <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td><td>打开 / 关闭</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td>打开这个弹窗</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>滚一行</td></tr>
+      <tr><td><kbd>Shift</kbd>+<kbd>↑↓</kbd> / <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>翻一屏</td></tr>
+      <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>开头 / 结尾</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一章 / 下一章</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>老板键，立即隐藏</td></tr>
+    </table>
+    <p class="hint">Mac 上 Alt 就是 Option。快捷键可在浏览器扩展管理页的「键盘快捷方式」里修改。</p>
+  </details>
+  <div class="diag-bar">
+    <button id="run-diag" type="button" class="link">诊断当前页面</button>
+    <button id="copy-diag" type="button" class="link" hidden>复制诊断信息</button>
+  </div>
+  <textarea id="diag" readonly hidden></textarea>
+  <script src="popup.js"></script>
+</body>
+</html>
