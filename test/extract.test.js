@@ -1,7 +1,7 @@
 // 正文提取（extract.js）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadExtract } from './helpers.js';
+import { loadExtract, read } from './helpers.js';
 
 const MoyuExtract = loadExtract();
 const { extractArticle } = MoyuExtract;
@@ -213,4 +213,43 @@ test('番茄书页：从页面数据取全部章节（多卷按顺序）', () =>
 test('页面数据解析失败时退回普通链接识别', () => {
   const html = page({ body: paras(8) + '<a href="101.html">下一章</a><script>window.__INITIAL_STATE__={坏掉的</script>' });
   assert.equal(extractArticle(html, 'https://fanqienovel.com/book/1/100.html').next, 'https://fanqienovel.com/book/1/101.html');
+});
+
+// ---------- 番茄小说：防抓取字体解码 ----------
+const FANQIE_ID = read('extract.js').match(/FANQIE_FONT_ID = '([^']+)'/)[1];
+const fanqiePage = (content, fontRef = FANQIE_ID) => `<html><head>
+<link rel="stylesheet" href="https://lf6-awef.bytetos.com/obj/awesome-font/c/${fontRef}.woff2"></head><body>
+<div class="muye-reader-box"><div class="muye-reader-title">第1章 开始</div>
+<div class="muye-reader-content"><div class="muye-reader-box-header">页眉</div><p>${content}</p><p>第二段</p></div></div>
+<script>window.__INITIAL_STATE__={"reader":{"chapterData":{"title":"第1章 开始","bookId":"900","nextItemId":"7002","preItemId":"7000"}}}</script>
+</body></html>`;
+
+// 用编码写私用区字符，免得在编辑器里看不见
+const pua = (...codes) => String.fromCharCode(...codes);
+
+test('番茄：私用区字符还原成正常汉字，只取正文容器，取章节标题和翻章链接', () => {
+  // U+E3E9 在、U+E3EA 主、U+E3E8 D、U+E3FC 儿
+  const a = extractArticle(fanqiePage(pua(0xe3e9, 0xe3ea, 0xe3e8, 0xe3fc)), 'https://fanqienovel.com/reader/7001');
+  assert.equal(a.title, '第1章 开始');
+  assert.deepEqual(a.text.split(/\n/), ['第1章 开始', '在主D儿', '第二段']);
+  assert.equal(a.next, 'https://fanqienovel.com/reader/7002');
+  assert.equal(a.prev, 'https://fanqienovel.com/reader/7000');
+  assert.equal(a.warn, null);
+});
+
+test('番茄：表里没有的私用区字符保持原样', () => {
+  const s = 'a' + pua(0xe000) + 'b' + pua(0xe3f6) + 'c';
+  const a = extractArticle(fanqiePage(s), 'https://fanqienovel.com/reader/7001');
+  assert.ok(a.text.includes(s));
+});
+
+test('番茄：换了字体时给出提示', () => {
+  const a = extractArticle(fanqiePage(pua(0xe3e9), 'ffffffffffffff0'), 'https://fanqienovel.com/reader/7001');
+  assert.match(a.warn, /换了防抓取字体/);
+});
+
+test('其他网站不做番茄解码', () => {
+  const s = pua(0xe3e9, 0xe3ea);
+  const a = extractArticle(page({ body: paras(8) + `<p>${s}</p>` }), URL0);
+  assert.ok(a.text.includes(s));
 });

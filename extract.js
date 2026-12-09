@@ -184,8 +184,34 @@
   }
 
   // 番茄小说：章节页 /reader/<章节id>，书页（含目录）/page/<书id>
+  // 正文用防抓取字体，常用字被换成私用区编码（当前字体是 U+E3E8–U+E55B）。
+  // 这份对照表是把番茄字体（思源黑体 Normal 子集）的每个字形和 Noto Sans SC DemiLight 逐个比对像素得出的，
+  // 生成脚本见 test/tools/build-fanqie-map.mjs；番茄换字体后运行 `npm run fanqie-map -- <章节页网址> --write` 即可。
+  const FANQIE_FONT_ID = 'dc027189e0ba4cd';
+  const FANQIE_BASE = 0xe3e8;
+  const FANQIE_MAP = "D在主特家军然表场4要只v和\u00006别还g现儿岁\u0000\u0000此象月3出战工相o男直失世F都平文什VO将真T那当\u0000会立些u是十张学气大爱两命全后东性通被1它乐接而感车山公了常以何可话先pi叫轻M士w着变尔快l个说少色里安花远7难师放t报认面道S\u0000克地度I好机U民写把万同水新没书电吃像斯5为y白几日教看但第加候作上拉住有法r事应位利你声身国问马女他Y比父xAHNsX边美对所金活回意到z从j知又内因点Q三定8Rb正或夫向德听更\u0000得告并本q过记L让打f人就者去原满体做经K走如孩cG给使物\u0000最笑部\u0000员等受k行一条果动光门头见往自解成处天能于名其发总母的死手入路进心来h时力多开已许d至由很界n小与Z想代么分生口再妈望次西风种带J\u0000实情才这\u0000E我神格长觉间年眼无不亲关结0友信下却重己老2音字m呢明之前高PB目太e9起稜她也W用方子英每理便四数期中C外样a海们任";
+
+  function decodeFanqie(str) {
+    // 范围由 FANQIE_BASE 和表长决定，换字体后不用改这里
+    return str.replace(/[\ue000-\uf8ff]/g, (c) => {
+      const t = FANQIE_MAP[c.charCodeAt(0) - FANQIE_BASE];
+      return t && t !== '\u0000' ? t : c;
+    });
+  }
+
   const FANQIE = {
     match: (u) => /(^|\.)fanqienovel\.com$/.test(u.hostname),
+    decode: decodeFanqie,
+    // 页面引用了防抓取字体但不是表对应的那个：番茄换字体了
+    warn: (html) => (html.includes('awesome-font') && !html.includes(FANQIE_FONT_ID) ? '番茄小说换了防抓取字体，部分字可能显示不对' : null),
+    // 正文只取 .muye-reader-content，章节标题在它外面的页眉里
+    body(doc) {
+      const box = doc.querySelector('.muye-reader-content');
+      if (!box) return null;
+      const h1 = doc.querySelector('.muye-reader-title') || box.querySelector('h1');
+      box.querySelectorAll('.muye-reader-box-header, .muye-reader-subtitle').forEach((e) => e.remove());
+      return { title: h1 ? h1.textContent.replace(SPACES, ' ').trim() : '', lines: nodeToText(box) };
+    },
     links(doc, u) {
       const cd = initialState(doc)?.reader?.chapterData;
       if (!cd) return null;
@@ -215,9 +241,11 @@
   };
 
   function extractArticle(html, url) {
+    const hit = siteFor(url);
+    const siteWarn = hit && hit.site.warn ? hit.site.warn(html) : null;
+    if (hit && hit.site.decode) html = hit.site.decode(html);
     const doc = new DOMParser().parseFromString(html, 'text/html');
     let { next, prev, toc } = findChapterLinks(doc, url);
-    const hit = siteFor(url);
     const special = hit && hit.site.links(doc, hit.u);
     if (special) ({ next, prev, toc } = special);
     const pageTitle = (doc.title || '').replace(SPACES, ' ').trim();
@@ -225,18 +253,25 @@
 
     let title = pageTitle;
     let lines = [];
-    try {
-      const article = new Readability(doc.cloneNode(true), { charThreshold: 100 }).parse();
-      if (article) {
-        title = (article.title || pageTitle).replace(SPACES, ' ').trim();
-        lines = htmlToLines(article.content || '');
+    // 网站专用的正文位置优先，没有再交给 Readability
+    const body = hit && hit.site.body ? hit.site.body(doc.cloneNode(true)) : null;
+    if (body && body.lines.length) {
+      lines = body.lines;
+      if (body.title) title = body.title;
+    } else {
+      try {
+        const article = new Readability(doc.cloneNode(true), { charThreshold: 100 }).parse();
+        if (article) {
+          title = (article.title || pageTitle).replace(SPACES, ' ').trim();
+          lines = htmlToLines(article.content || '');
+        }
+      } catch (e) {
+        console.warn('[摸鱼] Readability 失败', e);
       }
-    } catch (e) {
-      console.warn('[摸鱼] Readability 失败', e);
     }
 
     // Readability 没拿到多少字时，退回整页文字（去掉导航、页眉页脚）。
-    if (lines.join('').length < 200 && doc.body) {
+    if (!(body && body.lines.length) && lines.join('').length < 200 && doc.body) {
       doc.body.querySelectorAll('nav, header, footer, aside').forEach((el) => el.remove());
       const all = nodeToText(doc.body);
       if (all.join('').length > lines.join('').length) lines = all;
@@ -251,7 +286,7 @@
     // 正文第一行常常就是标题，别重复
     if (title && lines[0] && lines[0] === title) lines.shift();
     const text = [title, ...lines].filter(Boolean).join('\n');
-    return { title: title || url, text, next, prev, toc, url, warn: puaWarning(text) };
+    return { title: title || url, text, next, prev, toc, url, warn: siteWarn || puaWarning(text) };
   }
 
   // ---------- 目录页：找出章节列表 ----------
