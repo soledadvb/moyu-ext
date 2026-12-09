@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadExtract } from './helpers.js';
 
-const { extractArticle } = loadExtract();
+const MoyuExtract = loadExtract();
+const { extractArticle } = MoyuExtract;
 
 const paras = (n, prefix = '这是正文段落') =>
   Array.from({ length: n }, (_, i) => `<p>${prefix}${i + 1}，内容足够长，让正文提取能认出这里是文章的主体部分而不是导航。</p>`).join('\n');
@@ -145,4 +146,71 @@ test('正文里普通的「目录」链接不受影响', () => {
 test('正文里出现「下一章」三个字（不是链接）保留', () => {
   const a = textOf(paras(8) + '<p>下一章</p>');
   assert.ok(a.text.split('\n').includes('下一章'));
+});
+
+// ---------- 目录 ----------
+test('识别章节页上的「目录」链接', () => {
+  const a = extractArticle(page({ body: paras(8) + '<div><a href="99.html">上一章</a> <a href="./">目录</a> <a href="101.html">下一章</a></div>' }), URL0);
+  assert.equal(a.toc, 'https://novel.example.com/book/1/');
+  // 只有顶栏的「目录」时用它
+  assert.equal(extractArticle(page(), URL0).toc, 'https://novel.example.com/list');
+  assert.equal(extractArticle('<html><body>' + paras(8) + '</body></html>', URL0).toc, null);
+});
+
+test('目录页：取链接最多的列表，「最新章节」里的重复项以完整目录的顺序为准', () => {
+  const { extractToc } = MoyuExtract;
+  const toc = '<html><body><nav><a href="/">首页</a><a href="/top">排行榜</a></nav>' +
+    '<dl><dt>最新章节</dt><dd><a href="/book/1/5.html">第五章 终</a></dd><dd><a href="/book/1/4.html">第四章 夜</a></dd>' +
+    '<dt>正文</dt>' + ['一 起', '二 承', '三 转', '四 夜', '五 终'].map((t, i) => `<dd><a href="${i + 1}.html">第${t.split(' ')[0]}章 ${t.split(' ')[1]}</a></dd>`).join('') +
+    '</dl><a href="https://other.example.com/x">别的站</a></body></html>';
+  const list = extractToc(toc, 'https://novel.example.com/book/1/', 'https://novel.example.com/book/1/3.html');
+  assert.deepEqual(Array.from(list, (c) => c.title), ['第一章 起', '第二章 承', '第三章 转', '第四章 夜', '第五章 终']);
+  assert.equal(list[2].url, 'https://novel.example.com/book/1/3.html');
+});
+
+test('目录页没有像样的列表时返回空', () => {
+  assert.equal(MoyuExtract.extractToc('<html><body><a href="/a">关于</a></body></html>', 'https://x.example.com/b/', null).length, 0);
+});
+
+test('没有目录链接时按网址猜目录', () => {
+  const { guessTocUrl } = MoyuExtract;
+  assert.equal(guessTocUrl('https://n.example.com/book/1/100.html'), 'https://n.example.com/book/1/');
+  assert.equal(guessTocUrl('https://n.example.com/book/1/100/'), 'https://n.example.com/book/1/');
+  assert.equal(guessTocUrl('https://n.example.com/100.html'), null);
+  assert.equal(guessTocUrl('https://n.example.com/read?id=1'), null);
+});
+
+// ---------- 番茄小说：翻章和目录在页面数据里，没有普通链接 ----------
+const fqState = (o) => `<script>window.__INITIAL_STATE__=${JSON.stringify(o).replace('"__U__"', 'undefined')};(function(){})()</script>`;
+
+test('番茄章节页：从页面数据取上一章、下一章、目录和章节标题', () => {
+  const html = `<html><head><title>某书第2章 出门在线免费阅读_番茄小说官网</title></head><body>
+    <div class="muye-reader-content">${paras(8)}</div>
+    ${fqState({ common: { x: '__U__' }, reader: { chapterData: { title: '第2章 出门', bookId: '900', preItemId: '101', nextItemId: '103', content: '<p>a"}b</p>' } } })}
+  </body></html>`;
+  const a = extractArticle(html, 'https://fanqienovel.com/reader/102');
+  assert.equal(a.title, '第2章 出门');
+  assert.equal(a.prev, 'https://fanqienovel.com/reader/101');
+  assert.equal(a.next, 'https://fanqienovel.com/reader/103');
+  assert.equal(a.toc, 'https://fanqienovel.com/page/900');
+});
+
+test('番茄最新一章没有下一章', () => {
+  const html = `<html><body>${paras(8)}${fqState({ reader: { chapterData: { title: '第9章', bookId: '900', preItemId: '108', nextItemId: '' } } })}</body></html>`;
+  assert.equal(extractArticle(html, 'https://fanqienovel.com/reader/109').next, null);
+});
+
+test('番茄书页：从页面数据取全部章节（多卷按顺序）', () => {
+  const ch = (id, title) => ({ itemId: id, title });
+  const html = `<html><body><a href="/rank">排行</a>${fqState({
+    page: { chapterListWithVolume: [[ch('101', '第1章 起'), ch('102', '第2章 承')], [ch('201', '第3章 转')]] },
+  })}</body></html>`;
+  const list = MoyuExtract.extractToc(html, 'https://fanqienovel.com/page/900', 'https://fanqienovel.com/reader/102');
+  assert.deepEqual(Array.from(list, (c) => c.title), ['第1章 起', '第2章 承', '第3章 转']);
+  assert.equal(list[1].url, 'https://fanqienovel.com/reader/102');
+});
+
+test('页面数据解析失败时退回普通链接识别', () => {
+  const html = page({ body: paras(8) + '<a href="101.html">下一章</a><script>window.__INITIAL_STATE__={坏掉的</script>' });
+  assert.equal(extractArticle(html, 'https://fanqienovel.com/book/1/100.html').next, 'https://fanqienovel.com/book/1/101.html');
 });

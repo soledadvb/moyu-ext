@@ -39,6 +39,7 @@
     prevCache: null, // 刚读完的上一章，往回翻时直接用
     chapterAt: 0, // 上次翻章的时间，防止滚轮一下连跳好几章
     block: '', // 屏蔽规则（设置里每行一条）
+    toc: null, // 目录缓存 { url, list: [{ title, url }] }
     raf: 0,
     lastStyleAt: 0,
     lastRectKey: '',
@@ -589,6 +590,7 @@
         art = state.prevCache;
       }
       if (!art) art = await loadChapter(url);
+      if (!art.toc && cur.toc) art = { ...art, toc: cur.toc };
       // 翻过去之后，刚离开的这章就是反方向的缓存
       state.prevCache = which === 'next' ? cur : null;
       state.prefetch = which === 'prev' ? { url: cur.url, promise: Promise.resolve(cur) } : null;
@@ -600,6 +602,84 @@
     } finally {
       state.loading = false;
     }
+  }
+
+  // ---------- 弹窗「当前阅读」的操作 ----------
+  // 这个页面还没打开过文章时，用最近读的那篇
+  async function ensureArticle() {
+    if (state.article) return state.article;
+    const art = await MoyuRecent.load((await MoyuRecent.list())[0]);
+    if (art) {
+      state.article = art;
+      state.anchor = art.offset || 0;
+    }
+    return state.article;
+  }
+
+  const tocUrlOf = (a) => (a && (a.toc || MoyuExtract.guessTocUrl(a.url))) || null;
+
+  async function nowInfo() {
+    const a = state.article;
+    const entry = a ? null : (await MoyuRecent.list())[0];
+    const src = a || entry;
+    if (!src) return { none: true };
+    return {
+      current: !!a,
+      active: state.active,
+      title: src.title,
+      url: src.url,
+      percent: a ? Math.min(100, Math.round((state.anchor / Math.max(1, a.text.length)) * 100)) : MoyuRecent.percent(entry),
+      next: src.next || null,
+      prev: src.prev || null,
+      toc: tocUrlOf(src),
+    };
+  }
+
+  async function getToc() {
+    const a = await ensureArticle();
+    if (!a) return { error: '还没有在读的文章' };
+    const url = tocUrlOf(a);
+    if (!url) return { error: '这个网站没找到目录' };
+    if (!state.toc || state.toc.url !== url) {
+      const res = await chrome.runtime.sendMessage({ type: 'fetch', url });
+      if (!res || res.error) return { error: `目录加载失败：${(res && res.error) || '无响应'}` };
+      state.toc = { url, list: MoyuExtract.extractToc(res.html, res.url, a.url) };
+    }
+    const { list } = state.toc;
+    if (!list.length) return { error: '目录页里没找到章节列表' };
+    // 网址带了 ?from=xx 之类的参数时，忽略参数再比一次
+    const bare = (u) => String(u).split(/[?#]/)[0];
+    let index = list.findIndex((i) => i.url === a.url);
+    if (index < 0) index = list.findIndex((i) => bare(i.url) === bare(a.url));
+    return { list, index };
+  }
+
+  // 跳到目录里的某一章（同一本书，最近阅读里替换掉当前这章）
+  async function gotoUrl(url) {
+    const cur = await ensureArticle();
+    if (state.loading) return 'busy';
+    state.loading = true;
+    try {
+      let art = await loadChapter(url);
+      if (!art.toc && cur && cur.toc) art = { ...art, toc: cur.toc };
+      state.prefetch = null;
+      state.prevCache = null;
+      state.chapterAt = Date.now();
+      return await setArticle(art, true, { replace: cur && cur.url !== url ? cur.url : null });
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  // 跳到本章的某个百分比位置（显示时会落在这个字所在的那一行）
+  async function seek(percent) {
+    const a = await ensureArticle();
+    if (!a) return 'no-article';
+    state.anchor = Math.max(0, Math.min(a.text.length - 1, Math.round((a.text.length * Math.min(100, Math.max(0, percent))) / 100)));
+    await saveProgressNow();
+    if (!state.active) return show();
+    setTopFromAnchor();
+    return 'shown';
   }
 
   // ---------- 键盘：摸鱼时吞掉一切按键，只认导航键 ----------
@@ -955,6 +1035,22 @@
         case 'load-text':
           await setArticle({ title: msg.title || '', text: msg.text, url: msg.url || 'test:', next: msg.next || null, prev: msg.prev || null }, false);
           return { ok: true, active: state.active };
+        case 'now':
+          return nowInfo();
+        case 'toc':
+          return getToc();
+        case 'goto':
+          return { ok: true, result: await gotoUrl(msg.url) };
+        case 'seek':
+          return { ok: true, result: await seek(Number(msg.percent) || 0) };
+        case 'chapter': {
+          const a = await ensureArticle();
+          if (!a) return { error: '还没有在读的文章' };
+          if (!a[msg.which]) return { error: msg.which === 'next' ? '没有下一章' : '没有上一章' };
+          await gotoChapter(msg.which);
+          if (state.article === a) return { error: '章节加载失败' };
+          return { ok: true, result: state.active ? 'shown' : await show() };
+        }
         case 'get-state':
           return debugState();
         default:

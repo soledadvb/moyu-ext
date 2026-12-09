@@ -65,26 +65,47 @@
     }
   }
 
+  const TOC_RE = /^(目录|章节目录|返回目录|回目录|章节列表|全部章节|返回书页|书页|返回列表|contents|table of contents|index)$/i;
+
   function findChapterLinks(doc, base) {
     let next = null;
     let prev = null;
+    let toc = null;
+    const relToc = doc.querySelector('link[rel~="index"], link[rel~="contents"], a[rel~="index"], a[rel~="contents"]');
+    if (relToc) toc = resolve(relToc.getAttribute('href'), base);
     const relNext = doc.querySelector('link[rel~="next"], a[rel~="next"]');
     const relPrev = doc.querySelector('link[rel~="prev"], a[rel~="prev"]');
     if (relNext) next = resolve(relNext.getAttribute('href'), base);
     if (relPrev) prev = resolve(relPrev.getAttribute('href'), base);
+    const tocLinks = [];
     for (const a of doc.querySelectorAll('a[href]')) {
-      if (next && prev) break;
       const label = (a.textContent || a.getAttribute('title') || '').replace(SPACES, ' ').trim();
       if (!label || label.length > 20) continue;
       // 允许 "下一章 →" "← 上一章" 这类带箭头的写法
       const core = label.replace(/[→←\->»«›‹<\s]+$/g, '').replace(/^[→←\-<«‹\s]+/g, '') || label;
-      if (!next && (NEXT_RE.test(label) || NEXT_RE.test(core))) next = resolve(a.getAttribute('href'), base);
+      if (TOC_RE.test(core)) tocLinks.push(a);
+      else if (!next && (NEXT_RE.test(label) || NEXT_RE.test(core))) next = resolve(a.getAttribute('href'), base);
       else if (!prev && (PREV_RE.test(label) || PREV_RE.test(core))) prev = resolve(a.getAttribute('href'), base);
+    }
+    // 网站顶栏也常有「目录」，优先用和上一章 / 下一章挨在一起的那个
+    if (!toc && tocLinks.length) {
+      const nearNav = (a) => {
+        // 只看附近的小容器：链接一多就是整页了
+        for (let p = a.parentElement, i = 0; p && i < 3 && !/^(BODY|HTML|MAIN|ARTICLE)$/.test(p.tagName); p = p.parentElement, i++) {
+          const links = p.querySelectorAll('a');
+          if (links.length > 12) break;
+          if ([...links].some((x) => isChapterLabel(anchorLabel(x)))) return true;
+        }
+        return false;
+      };
+      const pick = tocLinks.find(nearNav) || tocLinks[0];
+      toc = resolve(pick.getAttribute('href'), base);
     }
     const self = resolve(base, base);
     if (next === self) next = null;
     if (prev === self) prev = null;
-    return { next, prev };
+    if (toc === self) toc = null;
+    return { next, prev, toc };
   }
 
   // ---------- 去掉翻章导航 ----------
@@ -130,9 +151,75 @@
     return n > 5 && n / Math.max(1, text.length) > 0.005 ? '这个网站用了防抓取字体，部分字显示不出来' : null;
   }
 
+  // ---------- 不用普通链接翻章的网站 ----------
+  // 页面数据放在 <script>window.__INITIAL_STATE__={...}</script> 里，按括号配对取出 JSON
+  function initialState(doc) {
+    for (const s of doc.querySelectorAll('script:not([src])')) {
+      const src = s.textContent;
+      const at = src.indexOf('__INITIAL_STATE__');
+      if (at < 0) continue;
+      const i = src.indexOf('{', at);
+      if (i < 0) continue;
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      for (let j = i; j < src.length; j++) {
+        const c = src[j];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === '\\') esc = true;
+          else if (c === '"') inStr = false;
+        } else if (c === '"') inStr = true;
+        else if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) {
+          try {
+            return JSON.parse(src.slice(i, j + 1).replace(/:undefined([,}])/g, ':null$1'));
+          } catch (_) {
+            return null;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // 番茄小说：章节页 /reader/<章节id>，书页（含目录）/page/<书id>
+  const FANQIE = {
+    match: (u) => /(^|\.)fanqienovel\.com$/.test(u.hostname),
+    links(doc, u) {
+      const cd = initialState(doc)?.reader?.chapterData;
+      if (!cd) return null;
+      const reader = (id) => (id ? `${u.origin}/reader/${id}` : null);
+      return {
+        next: reader(cd.nextItemId),
+        prev: reader(cd.preItemId),
+        toc: cd.bookId ? `${u.origin}/page/${cd.bookId}` : null,
+        title: String(cd.title || '').trim() || null,
+      };
+    },
+    toc(doc, u) {
+      const vols = initialState(doc)?.page?.chapterListWithVolume;
+      if (!Array.isArray(vols)) return null;
+      return vols.flat().filter((c) => c && c.itemId).map((c) => ({ title: String(c.title || '').trim(), url: `${u.origin}/reader/${c.itemId}` }));
+    },
+  };
+  const SITES = [FANQIE];
+  const siteFor = (url) => {
+    try {
+      const u = new URL(url);
+      const site = SITES.find((s) => s.match(u));
+      return site ? { site, u } : null;
+    } catch (_) {
+      return null;
+    }
+  };
+
   function extractArticle(html, url) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const { next, prev } = findChapterLinks(doc, url);
+    let { next, prev, toc } = findChapterLinks(doc, url);
+    const hit = siteFor(url);
+    const special = hit && hit.site.links(doc, hit.u);
+    if (special) ({ next, prev, toc } = special);
     const pageTitle = (doc.title || '').replace(SPACES, ' ').trim();
     stripChapterNav(doc);
 
@@ -159,11 +246,73 @@
     const h1 = doc.querySelector('h1');
     const h1Text = h1 ? h1.textContent.replace(SPACES, ' ').trim() : '';
     if (h1Text && h1Text.length >= 2 && title.includes(h1Text) && title !== h1Text) title = h1Text;
+    if (special && special.title) title = special.title;
 
     // 正文第一行常常就是标题，别重复
     if (title && lines[0] && lines[0] === title) lines.shift();
     const text = [title, ...lines].filter(Boolean).join('\n');
-    return { title: title || url, text, next, prev, url, warn: puaWarning(text) };
+    return { title: title || url, text, next, prev, toc, url, warn: puaWarning(text) };
+  }
+
+  // ---------- 目录页：找出章节列表 ----------
+  // 页面上链接最多的那个容器通常就是完整目录（「最新章节」那一小块链接少，比不过它）。
+  // 返回 [{ title, url }]，按页面顺序，去重。
+  const LIST_BOX = 'ul, ol, dl, tbody, table, section, article, main, div';
+  const CHAPTER_TITLE_RE = /第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章节回卷集话篇]|^\d+[.、\s]|chapter\s*\d+/i;
+
+  function extractToc(html, url, current) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const hit = siteFor(url);
+    const special = hit && hit.site.toc(doc, hit.u);
+    if (special && special.length) return special;
+    let host = '';
+    try {
+      host = new URL(url).host;
+    } catch (_) {}
+    const groups = new Map();
+    for (const a of doc.querySelectorAll('a[href]')) {
+      const title = anchorLabel(a);
+      if (!title || title.length > 60 || isNavLabel(title) || TOC_RE.test(title)) continue;
+      const href = resolve(a.getAttribute('href'), url);
+      if (!href || href === url) continue;
+      try {
+        if (new URL(href).host !== host) continue;
+      } catch (_) {
+        continue;
+      }
+      const box = (a.parentElement && a.parentElement.closest(LIST_BOX)) || doc.body;
+      if (!groups.has(box)) groups.set(box, []);
+      groups.get(box).push({ title, url: href });
+    }
+    let best = [];
+    let bestScore = 0;
+    for (const items of groups.values()) {
+      const chapterLike = items.filter((i) => CHAPTER_TITLE_RE.test(i.title)).length;
+      let score = items.length + chapterLike * 2;
+      if (current && items.some((i) => i.url === current)) score *= 2;
+      if (score > bestScore) {
+        best = items;
+        bestScore = score;
+      }
+    }
+    if (best.length < 3) return [];
+    // 重复的链接留最后一个：很多站把「最新章节」放在完整目录前面，留后面的顺序才对
+    const last = new Map(best.map((i, n) => [i.url, n]));
+    return best.filter((i, n) => last.get(i.url) === n);
+  }
+
+  // 章节页没有「目录」链接时猜一个：/book/1/100.html → /book/1/
+  function guessTocUrl(url) {
+    try {
+      const u = new URL(url);
+      if (!/\/[^/]+\.\w+$|\/\d+\/?$/.test(u.pathname)) return null;
+      u.pathname = u.pathname.replace(/[^/]+\/?$/, '');
+      u.search = '';
+      u.hash = '';
+      return u.pathname === '/' ? null : u.href;
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------- 屏蔽规则 ----------
@@ -215,5 +364,5 @@
     return { text: out.join('\n'), removed };
   }
 
-  globalThis.MoyuExtract = { extractArticle, filterText };
+  globalThis.MoyuExtract = { extractArticle, filterText, extractToc, guessTocUrl };
 })();

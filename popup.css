@@ -106,6 +106,19 @@ button.link { padding: 0; background: none; color: var(--accent); font-size: 12p
   font: 11px/1.4 ui-monospace, Menlo, monospace;
   resize: vertical;
 }
+#now { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#now h2 { margin-top: 0; }
+.now-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-seek { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.now-seek input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.now-seek .hint { margin: 0; width: 34px; text-align: right; }
+.now-actions { display: flex; gap: 6px; margin-top: 6px; }
+.now-actions button { flex: 1; }
+button.ghost { background: var(--hover); color: var(--fg); }
+button.wide { width: 100%; margin-top: 6px; }
+#toc-box input { width: 100%; margin-top: 6px; }
+.list.toc { position: relative; max-height: 220px; margin-top: 4px; }
+.list .cur { color: var(--accent); font-weight: 600; }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 #block {
   width: 100%;

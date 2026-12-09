@@ -42,6 +42,7 @@
       next: entry.next || null,
       warn: entry.warn || null,
       prev: entry.prev || null,
+      toc: entry.toc || null,
       offset: entry.offset || 0,
       ts: Date.now(),
     });

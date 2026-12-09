@@ -12,6 +12,10 @@ ${extra}
 ${prev && n > 1 ? `<a href="/c/${n - 1}">上一章</a>` : ''} ${next ? `<a href="/c/${n + 1}">下一章</a>` : ''}
 </article></body></html>`;
 
+const TOC_HTML = `<html><body><div class="latest"><a href="/c/5">第5章</a></div>
+<ul class="all">${[1, 2, 3, 4, 5].map((n) => `<li><a href="/c/${n}">第${n}章</a></li>`).join('')}</ul></body></html>`;
+const TOC_LINK = '<p><a href="/toc">目录</a></p>';
+
 const windows = [];
 afterEach(() => {
   while (windows.length) windows.pop().close();
@@ -52,6 +56,7 @@ async function setup({ settings = {} } = {}) {
       async sendMessage(msg) {
         if (msg.type !== 'fetch') return { error: 'unexpected' };
         fetched.push(msg.url);
+        if (msg.url.endsWith('/toc')) return { html: TOC_HTML, url: msg.url };
         const n = Number(msg.url.match(/\/c\/(\d+)/)[1]);
         return { html: chapter(n, { next: n < 5 }), url: msg.url };
       },
@@ -185,4 +190,61 @@ test('屏蔽规则改了以后，预加载的下一章作废重抓', async () =>
   await t.w.chrome.storage.local.set({ settings: { block: '不存在的词' } });
   await t.flush();
   assert.equal(t.fetched.length, 2);
+});
+
+// ---------- 弹窗「当前阅读」 ----------
+test('now：报告当前文章、进度和目录地址', async () => {
+  const t = await setup();
+  assert.equal((await t.send({ type: 'now' })).none, true);
+  await t.send({ type: 'load-html', html: chapter(2, { extra: TOC_LINK }), url: 'https://novel.example.com/c/2' });
+  const now = await t.send({ type: 'now' });
+  assert.equal(now.current, true);
+  assert.equal(now.title, '第2章');
+  assert.equal(now.toc, 'https://novel.example.com/toc');
+  assert.equal(now.next, 'https://novel.example.com/c/3');
+});
+
+test('toc：读取目录并标出当前章，goto 跳过去且最近阅读只占一条', async () => {
+  const t = await setup();
+  await t.send({ type: 'load-html', html: chapter(2, { extra: TOC_LINK }), url: 'https://novel.example.com/c/2' });
+  const toc = await t.send({ type: 'toc' });
+  assert.deepEqual(Array.from(toc.list, (c) => c.title), ['第1章', '第2章', '第3章', '第4章', '第5章']);
+  assert.equal(toc.index, 1);
+
+  const res = await t.send({ type: 'goto', url: 'https://novel.example.com/c/4' });
+  assert.equal(res.result, 'shown');
+  const s = await t.state();
+  assert.equal(s.url, 'https://novel.example.com/c/4');
+  assert.deepEqual(t.db.recent.map((r) => r.url), ['https://novel.example.com/c/4']);
+  // 新章节页没有目录链接，沿用上一章的
+  assert.equal(t.db.recent[0].toc, 'https://novel.example.com/toc');
+});
+
+test('chapter：页面还没打开文章时用最近读的那篇翻章', async () => {
+  const t = await setup();
+  await t.send({ type: 'load-html', html: chapter(1), url: URL1 });
+  const t2 = await setup();
+  Object.assign(t2.db, structuredClone(t.db));
+  const res = await t2.send({ type: 'chapter', which: 'next' });
+  assert.equal(res.ok, true);
+  assert.equal((await t2.state()).url, 'https://novel.example.com/c/2');
+  assert.equal((await t2.send({ type: 'chapter', which: 'prev' })).ok, true);
+});
+
+test('chapter：没有上一章时报错', async () => {
+  const t = await setup();
+  await t.send({ type: 'load-html', html: chapter(1), url: URL1 });
+  assert.equal((await t.send({ type: 'chapter', which: 'prev' })).error, '没有上一章');
+});
+
+test('seek：跳到百分比位置并保存进度', async () => {
+  const t = await setup();
+  await t.send({ type: 'load-html', html: chapter(1), url: URL1 });
+  await t.send({ type: 'seek', percent: 50 });
+  const s = await t.state();
+  // jsdom 没有排版，显示后 anchor 会被重新对齐到可见第一行，所以只检查跳到了中间附近
+  assert.ok(s.anchor > 0 && s.anchor < s.text.length);
+  assert.equal(t.db.recent[0].offset, s.anchor);
+  await t.send({ type: 'seek', percent: 0 });
+  assert.equal((await t.state()).anchor, 0);
 });

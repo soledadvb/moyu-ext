@@ -1,4 +1,4 @@
-// 弹窗：输入网址 / 选标签页 / 续读 / 设置行数。
+// 弹窗：当前阅读（翻章、跳转、选章节）/ 输入网址 / 选标签页 / 续读 / 设置。
 
 const $ = (s) => document.querySelector(s);
 let targetTab = null;
@@ -29,6 +29,97 @@ async function send(msg) {
     return diagnose();
   }
   window.close(); // 关掉弹窗，焦点回到页面，键盘才能控制
+}
+
+// 「当前阅读」的操作都走后台转发，页面里还没有内容脚本时后台会先注入
+async function tabCmd(cmd) {
+  if (!targetTab) return { error: '当前页面不能使用' };
+  try {
+    return await chrome.runtime.sendMessage({ type: 'tab-cmd', targetTabId: targetTab.id, cmd });
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+async function nowCmd(cmd, busyText = '读取中…') {
+  showMsg(busyText, true);
+  const res = await tabCmd(cmd);
+  if (!res || res.error) return showMsg(`失败：${(res && res.error) || '无响应'}`);
+  if (res.result && res.result !== 'shown') {
+    const why = { 'no-input': '没找到输入框', 'no-article': '没有内容', busy: '正在加载，稍等' }[res.result] || res.result;
+    return showMsg(why);
+  }
+  window.close();
+}
+
+// 当前页面正在读的文章；页面还没打开过就显示最近读的那篇（不为此注入脚本）
+async function renderNow() {
+  let info = null;
+  if (targetTab) {
+    try {
+      info = await chrome.tabs.sendMessage(targetTab.id, { type: 'now' });
+    } catch (_) {
+      /* 页面里还没有内容脚本 */
+    }
+  }
+  if (!info || info.error) {
+    const r = (await MoyuRecent.list())[0];
+    info = r ? { current: false, active: false, title: r.title, url: r.url, percent: MoyuRecent.percent(r), next: r.next, prev: r.prev, toc: r.toc || true } : { none: true };
+  }
+  if (info.none) return;
+  $('#now').hidden = false;
+  $('#now-label').textContent = info.current ? '当前阅读' : '上次阅读';
+  $('#now-title').textContent = info.title || info.url;
+  $('#now-title').title = info.url;
+  $('#seek').value = info.percent || 0;
+  $('#now-pct').textContent = `${info.percent || 0}%`;
+  $('#now-toggle').textContent = info.active ? '隐藏' : info.current ? '显示' : '继续读';
+  $('#now-prev').disabled = !info.prev;
+  $('#now-next').disabled = !info.next;
+  $('#now-toc').disabled = !info.toc;
+  if (!targetTab) for (const b of document.querySelectorAll('#now button, #seek')) b.disabled = true;
+}
+
+let tocList = [];
+let tocIndex = -1;
+
+function renderTocList() {
+  const ul = $('#toc');
+  ul.replaceChildren();
+  const q = $('#toc-filter').value.trim();
+  let shown = 0;
+  let curEl = null;
+  tocList.forEach((c, i) => {
+    if (q && !c.title.includes(q)) return;
+    const el = li(c.title, i === tocIndex ? '在读' : '', () => nowCmd({ type: 'goto', url: c.url }, `正在打开「${c.title}」…`));
+    if (i === tocIndex) {
+      el.classList.add('cur');
+      curEl = el;
+    }
+    ul.append(el);
+    shown++;
+  });
+  if (!shown) ul.append(empty(q ? '没有匹配的章节' : '目录是空的'));
+  // 只滚目录列表本身，别把整个弹窗往下带
+  if (curEl && !q) ul.scrollTop = curEl.offsetTop - (ul.clientHeight - curEl.offsetHeight) / 2;
+}
+
+async function openToc() {
+  const box = $('#toc-box');
+  if (!box.hidden) {
+    box.hidden = true;
+    return;
+  }
+  showMsg('正在读取目录…', true);
+  const res = await tabCmd({ type: 'toc' });
+  if (!res || res.error) return showMsg((res && res.error) || '目录读取失败');
+  showMsg('');
+  tocList = res.list;
+  tocIndex = res.index;
+  box.hidden = false;
+  $('#now-toc').textContent = `收起目录（共 ${tocList.length} 章）`;
+  renderTocList();
+  $('#toc-filter').focus();
 }
 
 async function diagnose() {
@@ -171,6 +262,15 @@ async function init() {
     $('#copy-diag').textContent = '已复制';
   });
 
+  $('#now-toggle').addEventListener('click', () => nowCmd({ type: 'toggle' }));
+  $('#now-prev').addEventListener('click', () => nowCmd({ type: 'chapter', which: 'prev' }, '正在打开上一章…'));
+  $('#now-next').addEventListener('click', () => nowCmd({ type: 'chapter', which: 'next' }, '正在打开下一章…'));
+  $('#seek').addEventListener('input', (e) => ($('#now-pct').textContent = `${e.target.value}%`));
+  $('#seek').addEventListener('change', (e) => nowCmd({ type: 'seek', percent: Number(e.target.value) }));
+  $('#now-toc').addEventListener('click', openToc);
+  $('#toc-filter').addEventListener('input', renderTocList);
+
+  renderNow();
   renderTabs();
   renderRecent();
   $('#url').focus();

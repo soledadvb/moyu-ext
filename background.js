@@ -105,6 +105,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'open-recent':
         return await sendToTab(msg.targetTabId, { type: 'load-recent', url: msg.url });
+      // 弹窗「当前阅读」里的操作：转给目标页面
+      case 'tab-cmd':
+        return await sendToTab(msg.targetTabId, msg.cmd);
       case 'version':
         return { version: chrome.runtime.getManifest().version };
       case 'diagnose':

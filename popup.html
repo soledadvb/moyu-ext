@@ -10,6 +10,25 @@
     插件代码已更新，后台还在跑旧版本。
     <button id="reload" type="button">重新加载插件</button>
   </div>
+  <section id="now" hidden>
+    <h2 id="now-label">当前阅读</h2>
+    <div id="now-title" class="now-title"></div>
+    <div class="now-seek">
+      <input id="seek" type="range" min="0" max="100" step="1" value="0" aria-label="阅读位置">
+      <span id="now-pct" class="hint">0%</span>
+    </div>
+    <div class="now-actions">
+      <button id="now-prev" type="button" class="ghost">‹ 上一章</button>
+      <button id="now-toggle" type="button">显示</button>
+      <button id="now-next" type="button" class="ghost">下一章 ›</button>
+    </div>
+    <button id="now-toc" type="button" class="ghost wide">选择章节</button>
+    <div id="toc-box" hidden>
+      <input id="toc-filter" type="text" placeholder="搜索章节名" autocomplete="off">
+      <ul id="toc" class="list toc"></ul>
+    </div>
+  </section>
+
   <form id="url-form">
     <input id="url" type="text" inputmode="url" placeholder="粘贴网址，回车开始" autocomplete="off" required>
     <button type="submit">读</button>
