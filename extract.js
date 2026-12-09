@@ -87,6 +87,43 @@
     return { next, prev };
   }
 
+  // ---------- 去掉翻章导航 ----------
+  // 很多小说站把「上一章 目录 下一章」放在正文容器里，Readability 会把它当正文留下。
+  // 以上一章 / 下一章链接为起点往外找：只要容器里除了导航链接只剩分隔符，就整块删掉。
+  const NAV_MISC_RE = /^(目录|章节目录|返回目录|回目录|章节列表|返回列表|书页|返回书页|书架|加入书架|书签|加入书签|投推荐票|推荐本书|首页|返回首页|返回|contents|table of contents|index|back|home)$/i;
+  const NAV_SEP_RE = /^[\s​|｜/、,，.。·•\-—_:：;；()（）\[\]【】<>《》«»‹›←→↑]*$/;
+
+  const navCore = (label) => label.replace(/[→←\->»«›‹<\s]+$/g, '').replace(/^[→←\-<«‹\s]+/g, '') || label;
+  const anchorLabel = (a) => (a.textContent || '').replace(SPACES, ' ').trim();
+  const isChapterLabel = (label) =>
+    !!label && label.length <= 20 && (NEXT_RE.test(label) || PREV_RE.test(label) || NEXT_RE.test(navCore(label)) || PREV_RE.test(navCore(label)));
+  const isNavLabel = (label) => isChapterLabel(label) || NAV_MISC_RE.test(navCore(label));
+
+  // 元素里去掉导航链接的文字后，是否只剩分隔符
+  function onlyNav(el) {
+    let rest = '';
+    const walk = (node) => {
+      if (node.nodeType === 3) rest += node.data;
+      else if (node.nodeType === 1) {
+        if (node.tagName === 'A' && isNavLabel(anchorLabel(node))) return;
+        for (const c of node.childNodes) walk(c);
+      }
+    };
+    walk(el);
+    return NAV_SEP_RE.test(rest);
+  }
+
+  function stripChapterNav(doc) {
+    const body = doc.body;
+    if (!body) return;
+    for (const a of [...body.querySelectorAll('a')]) {
+      if (!a.isConnected || !isChapterLabel(anchorLabel(a))) continue;
+      let box = a;
+      for (let p = a.parentElement; p && p !== body && onlyNav(p); p = p.parentElement) box = p;
+      box.remove();
+    }
+  }
+
   // 私用区字符占比高，说明网站用了防抓取字体（本扩展不做破解），提示用户部分字显示不出来
   function puaWarning(text) {
     const n = (text.match(/[\ue000-\uf8ff]/g) || []).length;
@@ -97,6 +134,7 @@
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const { next, prev } = findChapterLinks(doc, url);
     const pageTitle = (doc.title || '').replace(SPACES, ' ').trim();
+    stripChapterNav(doc);
 
     let title = pageTitle;
     let lines = [];

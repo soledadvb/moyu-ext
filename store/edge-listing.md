@@ -1,7 +1,11 @@
 # Edge 加载项商店提交材料
 
-提交入口：Microsoft Partner Center → Microsoft Edge → 扩展 → 「创建新扩展」
-https://partner.microsoft.com/dashboard/microsoftedge/overview
+第一次使用要先注册 Edge 开发者账号（免费），没注册时打开控制台会被跳转到别的页面：
+- 注册 / 登录入口：https://partner.microsoft.com/dashboard/microsoftedge/public/login
+- 直接进注册表单：https://partner.microsoft.com/en-US/dashboard/Registration/AccountInfo?accountProgram=MSEdgeAddons
+- 官方说明：https://learn.microsoft.com/microsoft-edge/extensions/publish/create-dev-account
+
+注册完成后：Partner Center → Microsoft Edge → 概述 → 「创建新扩展」
 
 ## 1. 程序包
 
@@ -52,15 +56,16 @@ https://partner.microsoft.com/dashboard/microsoftedge/overview
 
 阅读器、小说、摸鱼、老板键、AI 输入框、正文提取、阅读模式
 
-### 图片
+### 图片（都在 store/images/ 里）
 
-| 项目 | 要求 | 状态 |
+| 商店栏目 | 文件 | 尺寸 |
 |---|---|---|
-| 扩展徽标 | 1:1，建议 300×300 PNG | ⚠️ 仓库里最大只有 128×128，需要做一张 300×300 的 |
-| 屏幕截图 | 1280×800 或 640×480，1–10 张 | ⚠️ 需要自己截：建议 ①ChatGPT 页面上正在阅读 ②弹窗界面 ③屏蔽规则设置 |
-| 小型宣传图块 | 440×280（可选） | 可不做 |
+| Extension logo（必填） | `logo-300.png` | 300×300 |
+| Small promotional tile | `promo-small-440x280.png` | 440×280 |
+| Screenshot/s | `screenshot-1-reading.png`、`screenshot-2-popup.png`、`screenshot-3-block-rules.png` | 1280×800 |
+| Large promotional tile | `promo-large-1400x560.png` | 1400×560 |
 
-截图里不要出现真实的小说正文（有版权），用公版文章或自己写的文字。
+截图是在本地模拟的 AI 对话页面上实际运行扩展截的，正文是自写的短篇，不涉及版权内容。
 
 ## 5. 给审核人员的说明（Notes for certification）
 
@@ -76,3 +81,49 @@ https://partner.microsoft.com/dashboard/microsoftedge/overview
 - storage / unlimitedStorage：本地保存最近阅读和设置，长篇正文可能超过默认上限。
 扩展没有服务器，不收集、不上传任何数据。
 ```
+
+## 6. Privacy 页（英文填写）
+
+### Single purpose description
+
+```
+Lets the user read the main text of a web page (an article or novel chapter) inside the message box area of an AI chat website such as ChatGPT, Claude or DeepSeek. The reading box copies the look of the original input box, is scrolled with the keyboard, and can be hidden instantly with Esc. All features serve this one purpose: fetching a page the user chooses, extracting its readable text, and displaying it in that box.
+```
+
+### storage justification
+
+```
+Saves the user's recently read pages (URL, title, extracted text and reading position) and settings (number of visible lines, text filter rules) locally, so the user can resume reading where they left off. Nothing is sent to any server.
+```
+
+### unlimitedStorage justification
+
+```
+The extension keeps the extracted text of up to 20 recently read pages locally so they can be reopened without fetching again. Long articles and novel chapters can exceed the default 10 MB storage limit, which would cause reading progress to fail to save. The data stays on the user's device.
+```
+
+### scripting justification
+
+```
+Used only after a user action (keyboard shortcut or clicking in the popup) to (1) inject the reading box into the current tab, and (2) read the page HTML of an already-open tab that the user explicitly selects in the popup, so its text can be displayed.
+```
+
+### tabs justification
+
+```
+Lists the user's open tabs (title and URL) in the popup so the user can pick one to read, and identifies the active tab to show the reading box in. Tab information is not stored or transmitted.
+```
+
+### Host permission justification（<all_urls>）
+
+```
+The page the user wants to read can be on any website, so the extension must be able to fetch it when the user pastes a URL or moves to the next/previous chapter, including the user's login cookies for pages that require sign-in. The reading box also needs to work on any AI chat website the user is on. Requests go directly from the browser to the target site, only in response to user actions; no data is collected or sent to the developer or any third party.
+```
+
+### Remote code
+
+选 **No**（所有代码都在安装包里，不加载远程脚本）。
+
+### Data usage
+
+所有「收集的数据类型」都**不勾选**；三条承诺（不出售给第三方、不用于无关用途、不用于判断信用 / 贷款）**都勾选**。

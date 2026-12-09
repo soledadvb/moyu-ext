@@ -118,3 +118,31 @@ test('私用区字符多时提示网站用了防抓取字体', () => {
   assert.match(a.warn, /防抓取字体/);
   assert.equal(extractArticle(page(), URL0).warn, null);
 });
+
+// ---------- 正文里的翻章导航不算正文 ----------
+const textOf = (body) => extractArticle(page({ body }), URL0);
+
+test('正文容器里的「上一章 目录 下一章」整行去掉，但链接照样识别', () => {
+  const nav = '<div class="bottem"><a href="99.html">上一章</a> | <a href="/book/1/">返回目录</a> | <a href="101.html">下一章</a></div>';
+  const a = textOf(nav + paras(8) + nav);
+  assert.doesNotMatch(a.text, /上一章|下一章|返回目录/);
+  assert.match(a.text, /这是正文段落8，/);
+  assert.equal(a.next, 'https://novel.example.com/book/1/101.html');
+  assert.equal(a.prev, 'https://novel.example.com/book/1/99.html');
+});
+
+test('导航和正文在同一段里时只删链接，不删正文', () => {
+  const a = textOf(paras(8) + '<p>本章到此结束，<a href="101.html">下一章</a></p>');
+  assert.ok(a.text.split('\n').includes('本章到此结束，'));
+  assert.doesNotMatch(a.text, /下一章/);
+});
+
+test('正文里普通的「目录」链接不受影响', () => {
+  const a = textOf(paras(8) + '<p>详见<a href="/toc">目录</a>一节</p>');
+  assert.ok(a.text.split('\n').includes('详见目录一节'));
+});
+
+test('正文里出现「下一章」三个字（不是链接）保留', () => {
+  const a = textOf(paras(8) + '<p>下一章</p>');
+  assert.ok(a.text.split('\n').includes('下一章'));
+});
